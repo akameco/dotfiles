@@ -5,6 +5,10 @@
 // python3 のヒアドキュメントでのファイルの書き換え（Edit ツールか bun を使う方針）を実行前に止める。
 // worktree の中（cwd に /.claude/worktrees/）では sed -i・heredoc での書き込みを、サブエージェント（入力に agent_id）
 // では cat・sed -n だけでファイルを見るコマンドを止め、Write/Edit・Read へ誘導する（2026-11-16 の retro）。
+// 2026-11-23 の retro: `echo ====` は止めずに引用符を付けて通す（updatedInput）。検査の出力を | tail・head に通して
+// && git commit・push へ続ける形（終了コードが消える）を止める。cat の && の連結も見る。
+// worktree の判定は /.claude/worktrees/（EnterWorktree）だけ。.local/__worktree・~/.herdr/worktrees の書き込みは
+// ハーネスに拒否されない（11-16〜23 で 914 回中、隔離による失敗 0）。
 
 const RULES: [RegExp, string][] = [
   [/\bgit\b[^;&|\n]*\breset\b[^;&|\n]*\s--hard\b/, "git reset --hard"],
@@ -42,6 +46,32 @@ export function equalsWord(command: string): string | null {
   return code.match(/(?:^|[\s;&|(])(={2,})(?=[\s;&|)]|$)/)?.[1] ?? null; // 1 文字の = は展開されない（[ a = b ] は通る）
 }
 
+export function quoteEqualsWords(command: string): string | null {
+  // `echo ====` のような区切りの語に引用符を付けた形を返す。[ ] / test の中の == は意味が変わりうるので null（deny のまま）
+  const mask = (s: string, re: RegExp) => s.replace(re, (m) => "\0".repeat(m.length));
+  let masked = mask(command, HEREDOC);
+  masked = mask(masked, QUOTED);
+  masked = mask(masked, /\[\[.*?\]\]/gs);
+  masked = mask(masked, /\(\(.*?\)\)/gs);
+  const re = /(^|[\s;&|(])(={2,})(?=[\s;&|)]|$)/g;
+  const hits = [...masked.matchAll(re)].map((m) => ({ at: m.index! + m[1]!.length, len: m[2]!.length }));
+  if (hits.length === 0) return null;
+  for (const { at } of hits) {
+    const segment = masked.slice(0, at).split(/[;&|\n]/).pop() ?? "";
+    if (/(?:^|[\s(])(?:\[|test)\s/.test(segment)) return null;
+  }
+  let out = command;
+  for (const { at, len } of hits.reverse()) out = `${out.slice(0, at)}'${out.slice(at, at + len)}'${out.slice(at + len)}`;
+  return out;
+}
+
+export function maskedCheckThenShip(command: string): boolean {
+  // `pnpm lint 2>&1 | tail -5 && git commit …`: パイプの終了コードは tail のものになり、検査が落ちても commit・push に進む
+  if (/\bpipefail\b/.test(command)) return false;
+  const code = stripLiterals(command).replaceAll(/\d?>&\d/g, "");
+  return /\b(?:typecheck|lint|format:check|test|build)\b[^;&|\n]*\|\s*(?:tail|head|grep(?!\s+-\w*q))\b[^;&\n]*&&[^;\n]*?\b(?:git\s+(?:-C\s+\S+\s+)?(?:commit|push)|gh\s+pr\s+merge)\b/.test(code);
+}
+
 export function pythonRewrite(command: string): boolean {
   // `python3 - <<'EOF'` の本文で open(...).read() → replace → write する形（ファイルの書き換え）
   return /\bpython3?(?:\s+-\w+)*\s+-\s*<</.test(command) && /\bopen\(/.test(command) && /\.write\(|\.write_text\(/.test(command);
@@ -64,11 +94,14 @@ export type Ctx = { cwd?: string; agentId?: string };
 export function catForRead(command: string): boolean {
   // サブエージェントが 1〜3 ファイルを cat・sed -n で見るだけのコマンド。Read を通さないと、あとの Edit・Write が
   // 「File has not been read yet」で失敗する（2026-11-16 の retro: 119 回のうち 106 回がこの形と巻き添え）
-  const c = command.trim();
-  if (/[|;&<>`$]|\n/.test(c)) return false; // パイプ・つなぎ・リダイレクト・展開があるものは対象外
+  // `cd X && cat a && cat b` のような && の連結も見る（2026-11-23 の retro: 連結ですり抜けた 4 件）
+  const parts = command.trim().split(/\s*&&\s*/);
+  if (parts.some((p) => /[|;&<>`$]|\n/.test(p) || p === "")) return false; // パイプ・; ・リダイレクト・展開があるものは対象外
   const file = String.raw`[^\s*?\[\-][^\s*?\[]*`; // オプションとグロブは対象外
-  if (new RegExp(String.raw`^cat(?:\s+${file}){1,3}$`).test(c)) return true;
-  return new RegExp(String.raw`^sed\s+-n\s+'?\d+(,\d+)?p'?\s+${file}$`).test(c);
+  const look = (p: string) =>
+    new RegExp(String.raw`^cat(?:\s+${file}){1,3}$`).test(p) || new RegExp(String.raw`^sed\s+-n\s+'?\d+(,\d+)?p'?\s+${file}$`).test(p);
+  const cd = (p: string) => new RegExp(String.raw`^cd\s+${file}$`).test(p);
+  return parts.some(look) && parts.every((p) => look(p) || cd(p));
 }
 
 export function decide(command: string, ctx: Ctx = {}): Decision | null {
@@ -82,8 +115,15 @@ export function decide(command: string, ctx: Ctx = {}): Decision | null {
   if (ctx.agentId && catForRead(command)) {
     return ["deny", "ファイルは Read ツールで読む（範囲は offset・limit）。cat・sed -n で見ただけでは既読にならず、あとの Edit・Write が失敗する"];
   }
+  if (maskedCheckThenShip(command)) {
+    return [
+      "deny",
+      "検査の出力を | tail・head に通すと終了コードが消え、失敗しても commit・push に進む。" +
+        "検査は > .local/check.log 2>&1; echo exit=$? で走らせて終了コードを確かめ、0 のときだけ別のコマンドで commit・push する（つなぐなら set -o pipefail）",
+    ];
+  }
   const eq = equalsWord(command);
-  if (eq) {
+  if (eq && !quoteEqualsWords(command)) {
     return ["deny", `zsh は「${eq}」のような = で始まる語をコマンドのパスに展開して失敗する。'${eq}' と引用符で囲むか、比較は [[ ]] を使う`];
   }
   const split = wordSplitUse(command);
@@ -105,8 +145,13 @@ export function decide(command: string, ctx: Ctx = {}): Decision | null {
 
 if (import.meta.main) {
   const input = JSON.parse(await Bun.stdin.text());
-  const result = decide(input?.tool_input?.command ?? "", { cwd: input?.cwd, agentId: input?.agent_id });
-  if (result) {
+  const command: string = input?.tool_input?.command ?? "";
+  const result = decide(command, { cwd: input?.cwd, agentId: input?.agent_id });
+  const quoted = result ? null : quoteEqualsWords(command);
+  if (quoted) {
+    // permissionDecision は付けない（通常の権限判定・auto mode の判定はそのまま走る）
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: quoted } } }));
+  } else if (result) {
     console.log(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

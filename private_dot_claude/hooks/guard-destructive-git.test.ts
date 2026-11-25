@@ -34,10 +34,20 @@ const CASES: [string, "ask" | "deny" | null][] = [
   ["bash -c 'B=\"agent-browser --session v1\"; $B open x'", null],
   // オプションの無い「コマンド 引数」も単語分割で deny
   ['T="node /x/tw-css.mjs"; $T a.css', "deny"],
-  // zsh の = 展開は deny
-  ["echo ====; git status", "deny"],
-  ["echo ===== && ls", "deny"],
+  // zsh の = 展開: [ ] の中は deny（区切りの語は下の updatedInput のテスト）
   ['[ "$a" == b ] && echo y', "deny"],
+  ['test "$a" == b && echo y', "deny"],
+  // 検査の出力を tail・head に通して commit・push へ続けるのは deny
+  ["pnpm lint 2>&1 | tail -5 && git commit -m 'x'", "deny"],
+  ["swift test 2>&1 | tail -20 && git push -u origin HEAD", "deny"],
+  ["pnpm typecheck | head -30 && git add -A && git commit -m x", "deny"],
+  ["pnpm build | tail -3 && gh pr merge 12 --merge", "deny"],
+  // 検査でも通すもの
+  ["set -o pipefail; pnpm lint | tail -5 && git commit -m x", null],
+  ["pnpm test | grep -q '0 failed' && git commit -m x", null],
+  ["pnpm lint > .local/check.log 2>&1; echo exit=$?", null],
+  ["pnpm lint 2>&1 | tail -5", null],
+  ["git log --oneline | head -3 && git push", null],
   // = 展開でも通すもの
   ["echo '===='; git status", null],
   ['[[ "$a" == b ]] && echo y', null],
@@ -68,6 +78,9 @@ const CTX_CASES: [string, { cwd?: string; agent_id?: string }, "ask" | "deny" | 
   ["sed -n '1,20p' a.ts", { cwd: WT }, null],
   ["git commit -F - <<'EOF'\nfix: x\nEOF", { cwd: WT }, null],
   ["cat a.ts | grep foo", { cwd: WT }, null],
+  // .local/__worktree・~/.herdr/worktrees はハーネスが止めないので通す
+  ["sed -i '' 's/a/b/' a.ts", { cwd: "/Users/x/dev/repo/.local/__worktree/feat-a" }, null],
+  ["cat > a.ts <<'EOF'\nx\nEOF", { cwd: "/Users/x/.herdr/worktrees/repo/feat-a" }, null],
   ["sed -i '' 's/a/b/' a.ts", { cwd: "/Users/x/dev/repo" }, null],
   ["cat > a.ts <<'EOF'\nx\nEOF", {}, null],
   // サブエージェント
@@ -75,6 +88,10 @@ const CTX_CASES: [string, { cwd?: string; agent_id?: string }, "ask" | "deny" | 
   ["cat src/a.ts src/b.css tokens.css", { agent_id: SUB }, "deny"],
   ["sed -n '10,80p' src/a.ts", { agent_id: SUB }, "deny"],
   ["sed -n 10,80p src/a.ts", { agent_id: SUB }, "deny"],
+  ["cd /x/repo && cat a.ts b.ts && cat c.md", { agent_id: SUB }, "deny"],
+  ["cat a.ts && sed -n '1,20p' b.ts", { agent_id: SUB }, "deny"],
+  ["cd /x/repo && git status", { agent_id: SUB }, null],
+  ["cd /x/repo && cat a.ts | head", { agent_id: SUB }, null],
   // サブエージェントでも通すもの・main は通す
   ["cat a.ts | head -20", { agent_id: SUB }, null],
   ["cat a b c d", { agent_id: SUB }, null],
@@ -99,6 +116,21 @@ for (const [command, want] of CASES) {
 for (const [command, extra, want] of CTX_CASES) {
   test(`${want ?? "allow"} (${extra.agent_id ? "sub" : extra.cwd?.includes("worktrees") ? "wt" : "main"}): ${command.replaceAll("\n", "⏎")}`, () => {
     expect(run(command, extra)).toBe(want);
+  });
+}
+
+// 区切りの = は止めずに引用符を付けて通す（permissionDecision は付けない）
+const QUOTE_CASES: [string, string][] = [
+  ["echo ====; git status", "echo '===='; git status"],
+  ["echo ===== && ls", "echo '=====' && ls"],
+  ["echo == a ==; echo '=='", "echo '==' a '=='; echo '=='"],
+];
+for (const [command, want] of QUOTE_CASES) {
+  test(`quote: ${command}`, () => {
+    const out = Bun.spawnSync(["bun", HOOK], { stdin: Buffer.from(JSON.stringify({ tool_input: { command, description: "d" } })) });
+    const h = JSON.parse(out.stdout.toString()).hookSpecificOutput;
+    expect(h.permissionDecision).toBeUndefined();
+    expect(h.updatedInput).toEqual({ command: want, description: "d" });
   });
 }
 

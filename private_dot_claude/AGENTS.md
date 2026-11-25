@@ -24,7 +24,7 @@
 
 worktree は `EnterWorktree`（起動時なら `claude -w <name>`）で作る。作ったら `git branch -m <BRANCH_NAME>` でブランチ名を付け直す（そのままだと `worktree-` が付き、`/` が `+` になる）。付け直したブランチは `ExitWorktree` の `remove` では消えないので、要らなくなったら `git branch -D` で消す。worktree の起点が古く最新の main から始めたいときは、`git fetch origin main` のあと `git switch -C <BRANCH_NAME> origin/main` にする（名前の付け直しも兼ねる。`reset --hard` は使わない）。
 
-worktree の中では、Bash は変数・heredoc・for・`$(...)` を使わない 1 コマンドに分け、ファイルの作成・書き換えは Write/Edit で行う。worktree の外のディレクトリは `cd` せず、絶対パスか `--cwd` で指す。本体・別の worktree・別の clone で git を動かすとき（`git config`・`git -c` も拒否される）は、先に ExitWorktree する。
+worktree の中では、Bash は変数・heredoc・for・`$(...)` を使わない 1 コマンドに分け、ファイルの作成・書き換えは Write/Edit で行う。ループ・計算・待ち合わせが要るときは、scratchpad に .ts を Write して `bun <file>` の 1 コマンドで動かす。worktree の外のディレクトリは `cd` せず、絶対パスか `--cwd` で指す。本体・別の worktree・別の clone で git を動かすとき（`git config`・`git -c` も拒否される）は、先に ExitWorktree する。
 
 `.env` や `.claude/settings.local.json` を worktree に渡すときは、リポジトリのルートの `.worktreeinclude`（`.gitignore` と同じ書き方）に書く。
 
