@@ -19,13 +19,16 @@ list_width = 520.0
 preview_icon_size = 36.0  # 詳細のアイコン（前は 48 × 1.3 ≒ 62 で大きすぎた）
 image_icon_size = 36.0    # 画像のアイコン（28 × 1.3）
 rows = 12
-skin = "relay"  # 通信屋のナギ（同梱）。前は "yuzuha"。ほかに "rin" "hoshiyo"
+skin = "relay"  # 通信屋のナギ（同梱でない。skin-packs/relay を taguri skin pack → install で ~/.config/taguri/skins/relay に入れる）。前は "yuzuha"。ほかに "rin" "hoshiyo"
 text_scale = 0.9
 top = 0.29
 remember_position = true  # 背景のドラッグで動かした位置に次も出す（覚えた位置が無い・画面に無ければ top の位置）
 
 [behavior]
 max_results_empty = 100
+
+[skins.relay]
+off = ["enter.6"]
 
 [[plugin]]
 name = "apps"
@@ -270,6 +273,10 @@ icon = "📚"
 name = "ダウンロード"
 url = "~/Downloads"
 icon = "📥"
+
+[snippets]
+# どのアプリでも keyword（;dd など）を打つと展開する。入力監視の許可が要る。{argument} を持つものは展開しない
+expand = true
 
 [aliases]
 # 短い keyword。@f でも @file でも呼べる
