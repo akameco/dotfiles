@@ -62,6 +62,15 @@ const CASES: [string, "ask" | "deny" | null][] = [
   // python3 でも通すもの
   ["python3 - <<'EOF'\nimport json\nprint(json.load(open('a.json'))['x'])\nEOF", null],
   ["python3 scrape_dcatalog.py --out a.json", null],
+  // herdr: 全ワークスペースの tab list で tab close を回すのは ask
+  ["for t in $(herdr tab list | jq -r '.[].id'); do herdr tab close \"$t\"; done", "ask"],
+  ["herdr tab list --json | jq -r '.[] | select(.focused|not) | .id' | xargs -n1 herdr tab close", "ask"],
+  ["herdr tab list\nherdr tab close w1:3", "ask"],
+  // herdr でも通すもの
+  ["for t in $(herdr tab list --workspace \"$HERDR_WORKSPACE_ID\" | jq -r '.[].id'); do herdr tab close \"$t\"; done", null],
+  ["herdr tab close w1:3", null],
+  ["herdr tab list", null],
+  ["herdr tab close w1:3 && herdr tab list", null],
 ];
 
 // worktree の中（cwd に /.claude/worktrees/）の sed -i・heredoc での書き込みは deny

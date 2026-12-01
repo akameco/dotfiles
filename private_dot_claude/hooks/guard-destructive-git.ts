@@ -9,6 +9,8 @@
 // && git commit・push へ続ける形（終了コードが消える）を止める。cat の && の連結も見る。
 // worktree の判定は /.claude/worktrees/（EnterWorktree）だけ。.local/__worktree・~/.herdr/worktrees の書き込みは
 // ハーネスに拒否されない（11-16〜23 で 914 回中、隔離による失敗 0）。
+// 2026-11-30 の retro: `herdr tab list`（全ワークスペースを返す）の結果で `herdr tab close` を回す形は ask にする。
+// 「このタブ以外を閉じて」で別ワークスペースの司令塔まで 25 タブ閉じた（11-26）。1 つだけ閉じる普通の使い方は通す。
 
 const RULES: [RegExp, string][] = [
   [/\bgit\b[^;&|\n]*\breset\b[^;&|\n]*\s--hard\b/, "git reset --hard"],
@@ -89,6 +91,11 @@ export function shellRewrite(command: string): string | null {
   return null;
 }
 
+export function herdrCloseAllWorkspaces(command: string): boolean {
+  const code = stripLiterals(command);
+  return /\bherdr\s+tab\s+list\b(?![^|;)\n]*--workspace)[\s\S]*\bherdr\s+tab\s+close\b/.test(code);
+}
+
 export type Ctx = { cwd?: string; agentId?: string };
 
 export function catForRead(command: string): boolean {
@@ -134,6 +141,13 @@ export function decide(command: string, ctx: Ctx = {}): Decision | null {
       `zsh は $${name} を単語分割しないので「${value}」が 1 つのコマンド名として扱われ失敗する。` +
         '関数（例: ab() { agent-browser --session x "$@"; }）か配列で書き直す。' +
         "agent-browser なら export AGENT_BROWSER_SESSION=<名前> で渡す",
+    ];
+  }
+  if (herdrCloseAllWorkspaces(command)) {
+    return [
+      "ask",
+      "herdr tab list は全ワークスペースのタブを返すので、ほかのワークスペースのタブ（司令塔など）まで閉じる。" +
+        'まとめて閉じるのは herdr tab list --workspace "$HERDR_WORKSPACE_ID" の自分のワークスペースだけにする',
     ];
   }
   const stripped = stripLiterals(command);
