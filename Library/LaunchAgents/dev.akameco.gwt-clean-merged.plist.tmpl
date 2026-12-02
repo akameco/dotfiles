@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!-- 6 時間おきに ~/dev/github.com のマージ済み worktree を消す（対象の owner は ~/.config/launchd/gwt-clean-merged-owners） -->
+    <key>Label</key><string>dev.akameco.gwt-clean-merged</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>{{ .chezmoi.homeDir }}/.config/launchd/gwt-clean-merged.sh</string>
+    </array>
+    <key>StartInterval</key><integer>21600</integer>
+    <key>RunAtLoad</key><true/>
+    <key>LowPriorityIO</key><true/>
+    <key>StandardOutPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/gwt-clean-merged.log</string>
+    <key>StandardErrorPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/gwt-clean-merged.log</string>
+  </dict>
+</plist>

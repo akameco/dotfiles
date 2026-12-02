@@ -155,7 +155,9 @@ brew bundle dump -f --file Brewfile
   - 実行時、前回から 24 時間以上経過していればバックグラウンドでマージ済み worktree の自動クリーンアップを実行。
 - **`gwc` (`gwt-clean-merged`)**:
   - 基準ブランチ（`main` / `master` / `origin/HEAD`）にマージ済みの worktree およびローカルブランチを一括削除。
+  - PR がマージ済みで、その head とローカルの先端が同じものも対象（squash マージや、マージ後もリモートのブランチが残っている場合）。未コミットの変更があるもの・ロック中のものは残す。
   - Git フック（`~/.config/git/hooks/post-merge`, `post-rewrite`）にも組み込まれており、マージやリベース後にも自動実行。
+  - LaunchAgent `dev.akameco.gwt-clean-merged` が 6 時間おきに `~/dev/github.com/<owner>/*` の worktree を持つリポジトリで実行。対象の owner は `~/.config/launchd/gwt-clean-merged-owners`（暗号化して管理）に 1 行 1 つ（`~/.config/launchd/gwt-clean-merged.sh`、ログは `~/Library/Logs/gwt-clean-merged.log`）。
 - **`gb` (`gb-fzf`)**:
   - ローカルブランチを fzf で選択して `git switch`。PR タイトルも併せて表示。
 - **`git branch` (引数なし)**:

@@ -651,29 +651,29 @@ gwt-clean-merged() {
   local current_branch
   current_branch=$("$git_cmd" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
 
-  # upstream が消えた（[gone]）ものだけを対象にする。切った直後でコミットが 0 のブランチも
+  # git だけで判定するのは upstream が消えた（[gone]）ものに限る。切った直後でコミットが 0 のブランチも
   # --merged に入るので、それだけで選ぶと作業中のワークツリーを消してしまう
   local -a merged_branches=()
-  # squash マージで --merged に出ないもの。PR がマージ済みで、その head とローカルの先端が同じなら対象にする
+  # git から見るとマージされていないもの（squash マージ、マージ後もリモートのブランチが残っているもの）。
+  # PR がマージ済みで、その head とローカルの先端が同じなら対象にする
   local -a squashed_branches=()
-  local -a gone_unmerged=()
+  local -a pr_candidates=()
   local br track
   while IFS=$'\t' read -r br track; do
     [[ -z "$br" || "$br" == "$default_branch" ]] && continue
-    [[ "$track" == "[gone]" ]] || continue
-    if "$git_cmd" merge-base --is-ancestor "refs/heads/${br}" "$default_branch" 2>/dev/null; then
+    if [[ "$track" == "[gone]" ]] && "$git_cmd" merge-base --is-ancestor "refs/heads/${br}" "$default_branch" 2>/dev/null; then
       merged_branches+=("$br")
     else
-      gone_unmerged+=("$br")
+      pr_candidates+=("$br")
     fi
   done < <("$git_cmd" branch --format='%(refname:short)%09%(upstream:track)' 2>/dev/null)
 
-  if (( ${#gone_unmerged[@]} > 0 )) && command -v gh >/dev/null 2>&1; then
+  if (( ${#pr_candidates[@]} > 0 )) && command -v gh >/dev/null 2>&1; then
     local merged_heads
-    # "<branch>\t<head sha>" の一覧。gh が使えなければ空になり、squash 分は対象にしない
+    # "<branch>\t<head sha>" の一覧。gh が使えなければ空になり、PR での判定はしない
     merged_heads=$(cd "$repo_root" && gh pr list --state merged --limit 500 --json headRefName,headRefOid \
       -q '.[] | "\(.headRefName)\t\(.headRefOid)"' 2>/dev/null)
-    for br in "${gone_unmerged[@]}"; do
+    for br in "${pr_candidates[@]}"; do
       if printf '%s\n' "$merged_heads" | /usr/bin/grep -Fxq -- "${br}"$'\t'"$("$git_cmd" rev-parse "refs/heads/${br}")"; then
         merged_branches+=("$br")
         squashed_branches+=("$br")
@@ -704,6 +704,12 @@ gwt-clean-merged() {
       if [[ -n "$("$git_cmd" -C "$wt_path" status --porcelain 2>/dev/null)" ]]; then
         echo "スキップ: ${wt_branch} (${wt_path}) に未コミットの変更があります" >&2
         deleted_branches+=("$wt_branch") # 後段のブランチ削除でも飛ばす
+        continue
+      fi
+      # git worktree lock されたもの（エージェントやチームが使用中）は git も消さないので、先に飛ばす
+      if [[ -e "$("$git_cmd" -C "$wt_path" rev-parse --absolute-git-dir 2>/dev/null)/locked" ]]; then
+        echo "スキップ: ${wt_branch} (${wt_path}) はロックされています" >&2
+        deleted_branches+=("$wt_branch")
         continue
       fi
       echo "削除: ${wt_branch} (${wt_path})"
@@ -742,6 +748,7 @@ gwt-clean-merged() {
     [[ -z "$("$git_cmd" -C "$wt_path" status --porcelain 2>/dev/null)" ]] || continue
     [[ "$("$git_cmd" -C "$wt_path" rev-list --count HEAD --not --remotes 2>/dev/null)" == 0 ]] || continue
     wt_gitdir=$("$git_cmd" -C "$wt_path" rev-parse --absolute-git-dir 2>/dev/null) || continue
+    [[ -e "$wt_gitdir/locked" ]] && continue
     last_used=0
     for t in "$wt_gitdir/HEAD" "$wt_gitdir/logs/HEAD"; do
       [[ -e "$t" ]] || continue
