@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-// AI ツール（Claude / Codex / Gemini / Cursor）のログ・キャッシュ・worktree を Time Machine の除外に保ち、
-// 除外した ~/.claude/projects から auto memory だけを ~/Documents/claude-memory-backup へ写す。
-// tmutil addexclusion はフォルダに印を付けるだけなので、消して作り直されたものを定期的に付け直す。
+// AI ツールのログ・キャッシュ・worktree と、作り直せる依存・ビルド成果物・アプリのキャッシュを
+// Time Machine の除外に保ち、除外した ~/.claude/projects から auto memory だけを ~/Documents/claude-memory-backup へ写す。
+// 除外はフォルダに付ける拡張属性（tmutil addexclusion と同じもの）なので、消して作り直されたものを定期的に付け直す。
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,6 +25,12 @@ const fixed = [
   "Library/Application Support/Cursor/AgentStores",
   ".cache/huggingface",
   "dev/bot/worktrees", "dev/bot/tmp", "dev/bot/tmp-shots", "dev/bot/logs",
+  // パッケージマネージャ・ツールチェーン（install し直せば戻る）
+  "Library/pnpm", ".npm", ".bun/install/cache", ".cache/uv", ".cache/node", ".local/share/uv",
+  ".local/share/mise/installs", ".local/share/mise/downloads", ".rustup/toolchains",
+  ".cargo/registry", ".cargo/git",
+  // Docker Desktop の VM ディスク（volume の中身も含む）
+  "Library/Containers/com.docker.docker/Data/vms",
 ].map(h);
 
 const kind = (p: string) => {
@@ -65,7 +71,29 @@ const walkBot = (dir: string, depth: number) => {
 };
 walkBot(botWork, 1);
 
-const targets = [...fixed, ...worktreeRoots, ...botTargets].filter((p) => kind(p));
+// ~/dev・~/Memo・~/Downloads の依存とビルドキャッシュ（入れ子の node_modules は親ごと除外されるので降りない）
+const buildDirs = ["node_modules", ".next", ".turbo", ".venv", ".svelte-kit", ".nuxt", ".parcel-cache", ".expo"];
+const found = Bun.spawnSync([
+  "find", ...["dev", "Memo", "Downloads"].map(h).filter((p) => kind(p) === "dir"),
+  "-name", ".git", "-prune", "-o", "-type", "d",
+  "(", ...buildDirs.flatMap((n, i) => (i ? ["-o", "-name", n] : ["-name", n])), ")",
+  "-prune", "-print",
+]);
+const deps = found.stdout.toString().split("\n").filter(Boolean);
+
+// ~/Library/Application Support/<app> の Electron・Chromium のキャッシュ
+const appCacheNames = [
+  "Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "logs",
+  "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "ShaderCache",
+  "Service Worker/CacheStorage", "Service Worker/ScriptCache",
+];
+const appCaches = subdirs(h("Library/Application Support")).flatMap((app) =>
+  appCacheNames.map((n) => join(app, n)),
+);
+
+const targets = [...new Set([...fixed, ...worktreeRoots, ...botTargets, ...deps, ...appCaches])].filter(
+  (p) => kind(p),
+);
 
 const included = () => {
   const r = Bun.spawnSync(["tmutil", "isexcluded", ...targets]);
@@ -76,11 +104,18 @@ const included = () => {
     .map((l) => l.replace(/^\[Included\]\s+/, ""));
 };
 
+// tmutil addexclusion が付けるのと同じ値。tmutil は 1 件に数秒かかるので直接書く
+const EXCLUDE_ATTR = "com.apple.metadata:com_apple_backup_excludeItem";
+const EXCLUDE_HEX = [
+  "62706C69737430305F1011636F6D2E61", "70706C652E6261636B75706408000000",
+  "00000001010000000000000001000000", "0000000000000000000000001C",
+].join("");
+
 const stamp = new Date().toLocaleString("sv-SE");
 console.log(`=== [${stamp}] start (${targets.length} 件)`);
 
 for (const p of included()) {
-  const r = Bun.spawnSync(["tmutil", "addexclusion", p]);
+  const r = Bun.spawnSync(["xattr", "-wx", EXCLUDE_ATTR, EXCLUDE_HEX, p]);
   console.log(r.exitCode === 0 ? `除外: ${p}` : `失敗: ${p} ${r.stderr.toString().trim()}`);
 }
 
