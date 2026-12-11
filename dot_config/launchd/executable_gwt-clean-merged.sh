@@ -37,4 +37,29 @@ for git_dir in ~/dev/github.com/${^owners}/*/.git(N/); do
   done
 done
 
+# 30 日以上触っていないプロジェクトの node_modules を消す（npm・bun hoisted の node_modules は Spotlight の索引の大半を占める）
+# 対象は ~/dev・~/Memo・~/Downloads の、ロックファイルがあるプロジェクトだけ（入れ直しで同じ版に戻せるもの）。
+# 隠しフォルダの中（worktree など）は索引されず pnpm のクローンで小さいので見ない
+# 「触った」はプロジェクトの 3 階層までのファイル（node_modules・隠しファイル・ビルド成果物を除く）の新しい時刻で見る
+# GWT_CLEAN_DRY_RUN=1 なら消さずに一覧だけ出す
+now=$(date +%s)
+# 触っていなくても実行時に使うもの（Claude のプラグイン・マーケットプレイス、LaunchAgent が動かすもの）は消さない
+keep=(${(f)"$(grep -hoE "$HOME/dev/[^\"<]+" ~/.claude/plugins/installed_plugins.json ~/.claude/plugins/known_marketplaces.json \
+  ~/Library/LaunchAgents/*.plist 2>/dev/null | sort -u)"})
+find ~/dev ~/Memo ~/Downloads \( -name '.*' -o -name node_modules \) -prune -name node_modules -type d -print 2>/dev/null |
+while IFS= read -r nm; do
+  proj=${nm:h}
+  locks=($proj/(package-lock.json|bun.lock|bun.lockb|pnpm-lock.yaml|yarn.lock)(N))
+  (( ${#locks} )) || continue
+  used=0
+  for k in $keep; do [[ $proj == $k || $proj == $k/* || $k == $proj/* ]] && { used=1; break; }; done
+  (( used )) && continue
+  last=$(find "$proj" -maxdepth 3 \( -name node_modules -o -name '.*' -o -name dist -o -name build -o -name out \) -prune \
+    -o -type f -print0 2>/dev/null | xargs -0 stat -f %m 2>/dev/null | sort -nr | head -1)
+  [[ -n $last ]] || continue
+  (( now - last >= 30 * 86400 )) || continue
+  echo "削除: node_modules ($(du -sh "$nm" | cut -f1), $(( (now - last) / 86400 )) 日前) (${proj})"
+  [[ -n $GWT_CLEAN_DRY_RUN ]] || rm -rf "$nm"
+done
+
 echo "=== [$(date '+%Y-%m-%d %H:%M:%S')] done (空き $(df -g /System/Volumes/Data | awk 'NR==2 {print $4}')GB) ==="

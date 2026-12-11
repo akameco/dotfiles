@@ -1,0 +1,6 @@
+# bun のグローバル設定
+[install]
+# 依存を node_modules/.bun（隠しフォルダ）に置き、外側は symlink だけにする。
+# 実体は ~/.bun/install/cache からの APFS クローン（backend の既定 clonefile）なので容量を食わず、
+# 隠しフォルダは Spotlight に索引されない
+linker = "isolated"
