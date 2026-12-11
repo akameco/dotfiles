@@ -24,7 +24,7 @@ const fixed = [
   "Library/Application Support/Cursor/CachedData", "Library/Application Support/Cursor/logs",
   "Library/Application Support/Cursor/AgentStores",
   ".cache/huggingface",
-  "dev/bot/worktrees", "dev/bot/tmp", "dev/bot/tmp-shots", "dev/bot/logs",
+  "dev/bot/worktrees", "dev/bot/tmp", "dev/bot/tmp-shots", "dev/bot/logs", ".herdr/worktrees",
   // パッケージマネージャ・ツールチェーン（install し直せば戻る）
   "Library/pnpm", ".npm", ".bun/install/cache", ".cache/uv", ".cache/node", ".local/share/uv",
   ".local/share/mise/installs", ".local/share/mise/downloads", ".rustup/toolchains",
@@ -51,11 +51,12 @@ const subdirs = (p: string) => {
   }
 };
 
-// ~/dev/github.com/<owner>/<repo>[/<sub>] の .claude/worktrees と .worktrees
+// ~/dev/github.com/<owner>/<repo>[/<sub>] の .claude/worktrees・.worktrees・.local/__worktree
 const repos = subdirs(h("dev/github.com")).flatMap(subdirs);
 const worktreeRoots = [...repos, ...repos.flatMap(subdirs)].flatMap((r) => [
   join(r, ".claude/worktrees"),
   join(r, ".worktrees"),
+  join(r, ".local/__worktree"),
 ]);
 
 // ~/dev/bot/work: worktree（.git がファイル）と、作り直せるモデル・キャッシュ（3 階層まで）
