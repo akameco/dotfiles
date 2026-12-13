@@ -215,6 +215,8 @@ if (( $+commands[nvim] )); then
 fi
 
 export PATH="$HOME/.local/bin:$PATH"
+# MoonBit（公式の入れ方で ~/.moon に入る）
+export PATH="$HOME/.moon/bin:$PATH"
 
 export DEV_DIR="${HOME}/dev/github.com/akameco"
 export DOT_DIR="${DEV_DIR}/dotfiles"
