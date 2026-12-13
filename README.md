@@ -4,8 +4,8 @@
 ## 概要
 - ブートストラップスクリプト `.macos` と [chezmoi](https://www.chezmoi.io/) により、新規マシンの環境構築（Xcode CLT、Homebrew、dotfiles 展開、macOS defaults 適用、Brewfile 同期）を自動化できます。
 - 設定ファイルは chezmoi で管理しており、`dot_config/` や `dot_zshenv`、`Library/LaunchAgents/` などから `$HOME` へ展開されます。
-- 機密情報（会社用の Git 設定や環境変数、Finicky の振り分けルールなど）は chezmoi 内蔵の **[age](https://age-encryption.org/)** で暗号化してリポジトリに保存されます。
-- `Brewfile` で CLI / GUI ツール / VS Code 拡張を宣言的に管理。chezmoi スクリプトにより、Brewfile 変更時にも自動で `brew bundle` が同期されます。
+- 機密情報（会社用の Git 設定や環境変数など）は chezmoi 内蔵の **[age](https://age-encryption.org/)** で暗号化してリポジトリに保存されます。
+- `Brewfile` で CLI / GUI ツールを宣言的に管理。chezmoi スクリプトにより、Brewfile 変更時にも自動で `brew bundle` が同期されます。
 - LaunchAgent により毎朝 8:30 に Homebrew パッケージ（`brew update && brew upgrade`）を自動更新します。
 - Git Worktree と PR を fzf で快適に操作するシェル関数群や、Ghostty ステータスバー連携を内蔵しています。
 
@@ -61,12 +61,11 @@ launchctl load ~/Library/LaunchAgents/com.akameco.brewupdate.plist
 | パス | 役割 |
 | --- | --- |
 | `.macos` | 新規マシン用の最小ブートストラップスクリプト (Xcode CLT / Homebrew / chezmoi 導入) |
-| `Brewfile` | 使用する CLI / GUI アプリ / VS Code 拡張の一覧 |
+| `Brewfile` | 使用する CLI / GUI アプリの一覧 |
 | `.chezmoiscripts/` | chezmoi スクリプト（macOS defaults 設定変更時の自動再適用、Brewfile 変更時の `brew bundle` 自動同期） |
 | `Library/LaunchAgents/` | 定期実行 LaunchAgent（Homebrew 自動更新用テンプレート `com.akameco.brewupdate.plist.tmpl`） |
 | `dot_config/` | アプリ／ツールごとの設定群 |
 | ├ `bat/` | `bat` 設定 |
-| ├ `finicky/` | Finicky 設定（`encrypted_dot_finicky.js.age` で暗号化管理） |
 | ├ `gh/` | GitHub CLI 設定 (`private_config.yml`, `private_hosts.yml`) |
 | ├ `ghostty/` | Ghostty ターミナル設定 |
 | ├ `git/` | Git 設定（テンプレート、フック、グローバル ignore、暗号化禁止ワードリスト `encrypted_private_deny_words.age`） |
@@ -78,13 +77,12 @@ launchctl load ~/Library/LaunchAgents/com.akameco.brewupdate.plist
 | └ `zsh/` | Zsh 設定（`.zshrc`、`functions.zsh`、暗号化された会社用環境変数 `encrypted_work.zsh.age`） |
 | `dot_gitconfig.tmpl` | グローバル Git 設定（ユーザー情報、エイリアス、テンプレート・フック設定） |
 | `dot_zshenv` | ZDOTDIR を `~/.config/zsh` に切り替えるためのシェルエントリ |
-| `symlink_dot_finicky.js` | `~/.finicky.js` を `~/.config/finicky/.finicky.js` にリンクする定義 |
 | `symlink_dot_hammerspoon` | `~/.hammerspoon` を `~/.config/hammerspoon` にリンクする定義 |
 | `.chezmoi.toml.tmpl` | chezmoi の設定テンプレート（age 暗号化の受信者キー等） |
 | `.chezmoiignore` | リポジトリ管理用ファイルをホームに展開しないための除外ルール |
 
 ## 秘密情報の暗号化管理 (age)
-環境変数や Finicky のドメイン振り分け設定などの機密情報は、chezmoi 内蔵の **age** 暗号化機能で保護されています。
+環境変数や禁止ワードリストなどの機密情報は、chezmoi 内蔵の **age** 暗号化機能で保護されています。
 
 ### 鍵の管理
 - 秘密鍵: `~/.config/chezmoi/key.txt`（**絶対にコミットしないこと**。パスワードマネージャーにバックアップ）
@@ -96,9 +94,6 @@ launchctl load ~/Library/LaunchAgents/com.akameco.brewupdate.plist
 ```sh
 # 会社用環境変数の編集
 chezmoi edit ~/.config/zsh/work.zsh
-
-# Finicky 設定（業務URL・プロファイル振り分け等）の編集
-chezmoi edit ~/.config/finicky/.finicky.js
 
 # 機密キーワード・禁止ワードリストの編集
 chezmoi edit ~/.config/git/deny_words
@@ -261,21 +256,10 @@ brew bundle dump -f --file Brewfile
 | `bettertouchtool` | トラックパッド・キーボード・マウスジェスチャの高度なカスタマイズ | - |
 | `claude-code` | Claude Code デスクトップアプリ | - |
 | `codex` | Codex CLI デスクトップアプリ | - |
-| `figma` | UI デザインツール | - |
-| `finicky` | ブラウザ・プロファイル自動振り分けユーティリティ | [johnste/finicky](https://github.com/johnste/finicky) |
 | `font-udev-gothic-nf` | UDEV Gothic + Nerd Fonts プログラミング向け日本語等幅フォント | [yuru7/udev-gothic](https://github.com/yuru7/udev-gothic) |
 | `ghostty` | GPU レンダリングに対応した高速ターミナルエミュレータ | [mitchellh/ghostty](https://github.com/mitchellh/ghostty) |
-| `google-japanese-ime` | Google 日本語入力。辞書や変換精度を重視した IME | - |
-| `hammerspoon` | Lua スクリプトによる macOS 自動化・拡張環境 | [Hammerspoon/hammerspoon](https://github.com/Hammerspoon/hammerspoon) |
 | `karabiner-elements` | 修飾キー入れ替えや多段マクロが可能なキーボードリマッパ | [pqrs-org/Karabiner-Elements](https://github.com/pqrs-org/Karabiner-Elements) |
-| `raycast` | Spotlight 代替のランチャー。スクリプト拡張やワークフロー集約向け | [raycast/extensions](https://github.com/raycast/extensions) |
 | `slack` | チームコミュニケーションクライアント | - |
-| `visual-studio-code` | VS Code 本体 | [microsoft/vscode](https://github.com/microsoft/vscode) |
-
-### VS Code 拡張機能 (vscode)
-Brewfile にて以下の拡張機能のインストールを宣言的に管理しています:
-- **言語・フレームワーク**: Astro (`astro-vscode`), Tailwind CSS (`vscode-tailwindcss`), ESLint (`vscode-eslint`), Prettier (`prettier-vscode`), YAML (`vscode-yaml`), Svelte (`svelte-vscode`), MDX (`vscode-mdx`)
-- **エディタ・ツール**: Claude Code (`claude-code`), EditorConfig (`editorconfig`), Vim (`vscodevim`), Code Spell Checker (`code-spell-checker`), Dev Containers (`vscode-containers`), Live Share (`vsliveshare`), 日本語言語パック (`vscode-language-pack-ja`)
 
 ## ライセンス
 MIT
