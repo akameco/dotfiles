@@ -1,8 +1,7 @@
 # taguri の設定。仕様は https://github.com/akameco/taguri/blob/main/docs/design.md
 # 変えたら `taguri reload` で読み直す。
 
-# Raycast と並べて使う間は cmd+shift+space。移行したら option+space にする
-hotkey = "cmd+shift+space"
+hotkey = "ctrl+space"
 launch_at_login = true
 
 # Raycast Script Commands（@raycast.* のコメントを持つスクリプト）
