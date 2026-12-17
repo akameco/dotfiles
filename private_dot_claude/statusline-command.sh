@@ -119,6 +119,7 @@ if [ -n "$agent_state" ]; then
     else
         printf -v seg '%s \033[33m[%s]\033[0m' "$seg" "$agent_state"
     fi
+    seg=${seg# }
 fi
 [ -n "$seg" ] && segs+=("$seg")
 
@@ -194,33 +195,108 @@ if [ -n "$rl_7d" ] && [ "$rl_7d" != "-" ]; then
 fi
 [ -n "$seg" ] && segs+=("$seg")
 
-# 表示幅（ANSI を除き、マルチバイト文字は全角として数える。↑↓ なども 2 と数えるので少し早めに折り返す）
-vis_width() {
-    local s chars bytes
-    s=$(printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g')
-    chars=$(LC_ALL=en_US.UTF-8; printf '%s' "${#s}")
-    bytes=$(LC_ALL=C; printf '%s' "${#s}")
-    echo $(( chars + (bytes - chars) / 2 ))
-}
+# 端末幅を取得（agy: JSON の .terminal_width / Claude Code: 環境変数 COLUMNS / フォールバック: 200）
+term_width=$(echo "$input" | jq -r '(.terminal_width // empty) | floor' 2>/dev/null)
+if ! [[ "$term_width" =~ ^[0-9]+$ ]] || [ "$term_width" -le 0 ]; then
+    term_width="${COLUMNS:-200}"
+fi
+if ! [[ "$term_width" =~ ^[0-9]+$ ]] || [ "$term_width" -le 0 ]; then
+    term_width=200
+fi
+# 左右の余白ぶんを引く
+max_width=$(( term_width - 4 ))
+[ "$max_width" -lt 1 ] && max_width=$term_width
 
-# Claude Code が左右に余白を取るぶんを引く
-max_width=$(( ${COLUMNS:-200} - 4 ))
-sep_plain=' | '
-sep_ansi=$' \033[90m|\033[0m '
-line=""
-line_width=0
-for seg in "${segs[@]}"; do
-    w=$(vis_width "$seg")
-    if [ -z "$line" ]; then
-        line="$seg"
-        line_width=$w
-    elif [ $(( line_width + ${#sep_plain} + w )) -le "$max_width" ]; then
-        line="$line$sep_ansi$seg"
-        line_width=$(( line_width + ${#sep_plain} + w ))
-    else
-        printf '%s\n' "$line"
-        line="$seg"
-        line_width=$w
-    fi
-done
-[ -n "$line" ] && printf '%s' "$line"
+# セグメントを画面幅に収まるよう折り返して結合する（1回の perl 呼び出しで正確な表示幅と ANSI 色を維持）
+if [ "${#segs[@]}" -gt 0 ]; then
+    /usr/bin/perl -CSDA -e '
+        use strict;
+        use warnings;
+
+        my $max_width = shift @ARGV;
+
+        sub char_width {
+            my ($c) = @_;
+            return 0 if $c =~ /\p{Mn}|\p{Me}|\p{Cf}/;
+            return 2 if $c =~ /\p{East_Asian_Width=W}|\p{East_Asian_Width=F}/;
+            return 1;
+        }
+
+        sub vis_width {
+            my ($s) = @_;
+            $s =~ s/\e\[[0-9;]*m//g;
+            my $w = 0;
+            $w += char_width($_) for split //, $s;
+            return $w;
+        }
+
+        sub wrap_seg {
+            my ($s, $max_w) = @_;
+            my @out;
+            my $cur = "";
+            my $cur_w = 0;
+            my $active_sgr = "";
+            my $i = 0;
+            my $len = length($s);
+            while ($i < $len) {
+                if (substr($s, $i) =~ /\A(\e\[([0-9;]*)m)/) {
+                    my ($seq, $code) = ($1, $2);
+                    $cur .= $seq;
+                    if ($code eq "" || $code eq "0") {
+                        $active_sgr = "";
+                    } else {
+                        $active_sgr .= $seq;
+                    }
+                    $i += length($seq);
+                    next;
+                }
+                my $ch = substr($s, $i, 1);
+                my $cw = char_width($ch);
+                if ($cw > 0 && $cur_w > 0 && $cur_w + $cw > $max_w) {
+                    $cur .= "\e[0m" if $active_sgr ne "";
+                    push @out, $cur;
+                    $cur = $active_sgr;
+                    $cur_w = 0;
+                }
+                $cur .= $ch;
+                $cur_w += $cw;
+                $i++;
+            }
+            push @out, $cur if $cur ne "" || !@out;
+            return @out;
+        }
+
+        my $sep_ansi = " \e[90m|\e[0m ";
+        my $sep_w = 3;
+        my @lines;
+        my $line = "";
+        my $line_w = 0;
+
+        for my $seg (@ARGV) {
+            my $w = vis_width($seg);
+            if ($line ne "" && $line_w + $sep_w + $w <= $max_width) {
+                $line .= $sep_ansi . $seg;
+                $line_w += $sep_w + $w;
+                next;
+            }
+            if ($line ne "") {
+                push @lines, $line;
+                $line = "";
+                $line_w = 0;
+            }
+            if ($w <= $max_width) {
+                $line = $seg;
+                $line_w = $w;
+            } else {
+                my @wrapped = wrap_seg($seg, $max_width);
+                if (@wrapped > 1) {
+                    push @lines, @wrapped[0 .. $#wrapped - 1];
+                }
+                $line = $wrapped[-1];
+                $line_w = vis_width($line);
+            }
+        }
+        push @lines, $line if $line ne "";
+        print join("\n", @lines);
+    ' "$max_width" "${segs[@]}"
+fi
