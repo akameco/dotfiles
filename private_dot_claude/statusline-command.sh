@@ -111,14 +111,10 @@ if [ -n "$model" ]; then
     printf -v seg '\033[94m%s\033[0m' "$model"
 fi
 
-# エージェント状態（agy のみ。idle 以外は黄色）
+# エージェント状態（agy のみ。idle 時は隠し、作業中などのみ黄色で表示）
 agent_state=$(echo "$input" | jq -r '.agent_state // empty')
-if [ -n "$agent_state" ]; then
-    if [ "$agent_state" = "idle" ]; then
-        printf -v seg '%s \033[90m[%s]\033[0m' "$seg" "$agent_state"
-    else
-        printf -v seg '%s \033[33m[%s]\033[0m' "$seg" "$agent_state"
-    fi
+if [ -n "$agent_state" ] && [ "$agent_state" != "idle" ]; then
+    printf -v seg '%s \033[33m[%s]\033[0m' "$seg" "$agent_state"
     seg=${seg# }
 fi
 [ -n "$seg" ] && segs+=("$seg")
@@ -139,16 +135,29 @@ if [ -n "$ctx_pct" ]; then
     segs+=("$seg")
 fi
 
-# セッションコスト・経過時間・変更行数（agy の cost は数値の場合がある）
+# セッションコスト・経過時間・変更行数（agy は .cost.total_usd 形式、数値の場合もある）
 read -r cost duration_ms lines_added lines_removed <<< "$(echo "$input" | jq -r '
-  [(if (.cost | type) == "number" then .cost else (.cost.total_cost_usd // "") end),
+  [(if (.cost | type) == "number" then .cost else (.cost.total_cost_usd // .cost.total_usd // "") end),
    (.cost.total_duration_ms? // ""),
    (.cost.total_lines_added? // ""), (.cost.total_lines_removed? // "")]
   | map(if . == "" then "-" else tostring end) | join(" ")')"
 
+# 経過時間が無ければ transcript_path の作成時刻から算出（agy 用）
+if [ "$duration_ms" = "-" ]; then
+    transcript_path=$(echo "$input" | jq -r '.transcript_path // empty')
+    if [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
+        birth=$(stat -f %B "$transcript_path" 2>/dev/null)
+        if [[ "$birth" =~ ^[0-9]+$ ]] && [ "$birth" -gt 0 ]; then
+            elapsed=$(( $(date +%s) - birth ))
+            [ "$elapsed" -lt 0 ] && elapsed=0
+            duration_ms=$(( elapsed * 1000 ))
+        fi
+    fi
+fi
+
 seg=""
 if [ "$cost" != "-" ]; then
-    printf -v seg '\033[33m$%.2f\033[0m' "$cost"
+    LC_NUMERIC=C printf -v seg '\033[33m$%.2f\033[0m' "$cost"
 fi
 
 if [ "$duration_ms" != "-" ]; then
@@ -161,6 +170,14 @@ if [ "$duration_ms" != "-" ]; then
     seg=${seg# }
 fi
 [ -n "$seg" ] && segs+=("$seg")
+
+# 変更行数が無ければ未コミット差分から算出（agy 用）
+if [ "$lines_added" = "-" ] && [ "$lines_removed" = "-" ] && { [ -n "$branch" ] || [ -n "$is_worktree" ]; }; then
+    diff_stats=$(cd "$current_dir" 2>/dev/null && git diff --numstat HEAD 2>/dev/null | awk '$1 ~ /^[0-9]+$/ { a += $1 } $2 ~ /^[0-9]+$/ { d += $2 } END { if (a + d > 0) printf "%d %d", a, d }')
+    if [ -n "$diff_stats" ]; then
+        read -r lines_added lines_removed <<< "$diff_stats"
+    fi
+fi
 
 if [ "$lines_added" != "-" ] || [ "$lines_removed" != "-" ]; then
     [ "$lines_added" = "-" ] && lines_added=0
@@ -194,6 +211,18 @@ if [ -n "$rl_7d" ] && [ "$rl_7d" != "-" ]; then
     seg=${seg# }
 fi
 [ -n "$seg" ] && segs+=("$seg")
+
+# モード表示（agy の cycle_mode: plan / auto / accept-edits のときのみ表示）
+cycle_mode=$(echo "$input" | jq -r '.cycle_mode // empty')
+if [ -n "$cycle_mode" ]; then
+    case "$cycle_mode" in
+        plan)         printf -v seg '\033[36mplan\033[0m' ;;
+        auto)         printf -v seg '\033[33mauto\033[0m' ;;
+        accept-edits) printf -v seg '\033[35maccept-edits\033[0m' ;;
+        *)            printf -v seg '\033[33m%s\033[0m' "$cycle_mode" ;;
+    esac
+    segs+=("$seg")
+fi
 
 # 端末幅を取得（agy: JSON の .terminal_width / Claude Code: 環境変数 COLUMNS / フォールバック: 200）
 term_width=$(echo "$input" | jq -r '(.terminal_width // empty) | floor' 2>/dev/null)
