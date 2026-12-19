@@ -10,6 +10,7 @@ brew "git-lfs"
 brew "jq"
 brew "mise"
 brew "neovim"
+brew "ollama", restart_service: :changed
 brew "ripgrep"
 brew "starship"
 brew "tig"
