@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!-- 毎晩 2:00（＋0〜30 分のずらし）に X の検索とブックマークを読み、qwen3.8 で ~/Memo/ai-news-*.md を作る。Mac は pmset repeat wake で 1:55 に起こす -->
+    <key>Label</key><string>dev.akameco.x-digest</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>{{ .chezmoi.homeDir }}/.local/share/mise/installs/bun/latest/bin/bun</string>
+      <string>src/nightly.ts</string>
+    </array>
+    <key>WorkingDirectory</key><string>{{ .chezmoi.homeDir }}/dev/github.com/akameco/x-digest</string>
+    <key>StartCalendarInterval</key>
+    <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>
+    <key>StandardOutPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/x-digest.log</string>
+    <key>StandardErrorPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/x-digest.log</string>
+  </dict>
+</plist>
