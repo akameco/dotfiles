@@ -18,6 +18,11 @@ if [[ -x /opt/homebrew/bin/brew ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)" 2>/dev/null
 fi
 
+# 非対話シェル（Claude Code など）でも mise の版を Homebrew の版より先に使う
+if [[ $- != *i* ]] && (( $+commands[mise] )); then
+  eval "$(mise activate zsh --shims)"
+fi
+
 # 対話シェル専用設定
 if [[ $- == *i* ]]; then
   # mise (direnv代替 / ランタイム管理)
@@ -207,10 +212,6 @@ alias ai='claude --dangerously-skip-permissions'
 alias gemini='agy --dangerously-skip-permissions'
 alias agy='agy --dangerously-skip-permissions'
 
-if (( $+commands[nvim] )); then
-  export EDITOR='nvim'
-  export VISUAL='nvim'
-fi
 
 export PATH="$HOME/.local/bin:$PATH"
 # MoonBit（公式の入れ方で ~/.moon に入る）

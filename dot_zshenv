@@ -1,3 +1,6 @@
 export ZDOTDIR="$HOME/.config/zsh"
 # Go のモジュールキャッシュを ~/go ではなく ~/dev/go に置く
 export GOPATH="$HOME/dev/go"
+# 対話でない zsh から起動したプロセス（Rex サーバーなど）にも渡るよう .zshenv で設定する
+export EDITOR='nvim'
+export VISUAL='nvim'
