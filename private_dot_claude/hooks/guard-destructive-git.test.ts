@@ -71,6 +71,25 @@ const CASES: [string, "ask" | "deny" | null][] = [
   ["herdr tab close w1:3", null],
   ["herdr tab list", null],
   ["herdr tab close w1:3 && herdr tab list", null],
+  // pkill・pgrep: パターンの後ろのオプションは deny
+  ["cd /x/hayate; pkill -f 'target/release/hayate' -n 2>/dev/null; lsof -nP -iTCP:13190", "deny"],
+  ["pkill hayate -9", "deny"],
+  ["/usr/bin/pkill -u akameco -f foo -n", "deny"],
+  ["pkill -TERM -f \"foo bar\" -x || true", "deny"],
+  ["kill $(pgrep -f foo -n)", "deny"],
+  ["if true; then pkill foo -n; fi", "deny"],
+  ["pkill -f foo \\\n  -n", "deny"],
+  // pkill・pgrep でも通すもの
+  ["pkill -n -f 'target/release/hayate'", null],
+  ["pkill -9 -f 'next dev' 2>/dev/null || true", null],
+  ["pkill -STOP foo", null],
+  ["pkill -P 123 -f foo", null],
+  ["pkill -fu akameco foo >/dev/null 2>&1; ls -n", null],
+  ["pkill -f -- '--port 3000'", null],
+  ["pgrep -fl foo | grep -v bar", null],
+  ["git commit -m \"fix: pkill foo -n を止める\"", null],
+  ["grep -rn pkill src -A3", null],
+  ["man pkill | col -b", null],
 ];
 
 // worktree の中（cwd に /.claude/worktrees/）の sed -i・heredoc での書き込みは deny

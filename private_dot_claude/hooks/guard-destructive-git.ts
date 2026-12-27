@@ -96,6 +96,25 @@ export function herdrCloseAllWorkspaces(command: string): boolean {
   return /\bherdr\s+tab\s+list\b(?![^|;)\n]*--workspace)[\s\S]*\bherdr\s+tab\s+close\b/.test(code);
 }
 
+export function pkillTrailingOption(command: string): string | null {
+  // macOS の pkill・pgrep は最初のパターンより後ろの `-n` などもパターンとして扱い、その文字を含む無関係のプロセスまで
+  // 対象にする（2026-12-27: `pkill -f 'target/release/hayate' -n` で Rex のタブがまとめて落ちた）
+  const code = stripLiterals(command).replace(/\\\n/g, " ").replace(/\d?>&\d|&>>?\s*\S+|\d?>>?\s*[^\s;&|)]+/g, " ");
+  const calls = /(?:^|[;&|\n(`{!]|\b(?:then|do|else|sudo|command|xargs)\b)\s*(?:\/usr\/bin\/)?(?:pkill|pgrep)(?=\s)([^;&|\n)`]*)/g;
+  for (const [, args] of code.matchAll(calls)) {
+    let seenPattern = false;
+    let isValue = false;
+    for (const word of args!.trim().split(/\s+/)) {
+      if (word.startsWith("#") || (word === "--" && !isValue)) break;
+      if (isValue) isValue = false;
+      else if (!/^-./.test(word)) seenPattern = true;
+      else if (seenPattern) return word;
+      else isValue = /^-[a-z]*[FGPUdgtu]$/.test(word); // 値を別の語で取るオプション（-u akameco など）
+    }
+  }
+  return null;
+}
+
 export type Ctx = { cwd?: string; agentId?: string };
 
 export function catForRead(command: string): boolean {
@@ -121,6 +140,14 @@ export function decide(command: string, ctx: Ctx = {}): Decision | null {
   }
   if (ctx.agentId && catForRead(command)) {
     return ["deny", "ファイルは Read ツールで読む（範囲は offset・limit）。cat・sed -n で見ただけでは既読にならず、あとの Edit・Write が失敗する"];
+  }
+  const trailing = pkillTrailingOption(command);
+  if (trailing) {
+    return [
+      "deny",
+      `macOS の pkill・pgrep はパターンの後ろの「${trailing}」もパターンとして扱い、無関係のプロセスまで対象にする。` +
+        "オプションはパターンより前に書き（例: pkill -n -f 'foo'）、先に同じ引数の pgrep で対象を確かめる。起動時に控えた PID があれば kill <pid> で止める",
+    ];
   }
   if (maskedCheckThenShip(command)) {
     return [
